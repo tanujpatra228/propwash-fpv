@@ -115,6 +115,11 @@ export class Polyline {
 
   /** Arc position of the point on the line closest to a position (all three axes). */
   nearestS(p: Vec3): number {
+    return this.nearest(p).s;
+  }
+
+  /** The closest point on the line to a position: where along it, and how far away. */
+  nearest(p: Vec3): { s: number; distanceM: number } {
     let best = Infinity;
     let bestS = 0;
     for (let i = 0; i < this.count; i++) {
@@ -134,7 +139,7 @@ export class Polyline {
         bestS = (this.cumulative[i] ?? 0) + t * Math.sqrt(len2);
       }
     }
-    return bestS;
+    return { s: bestS, distanceM: best };
   }
 
   /** The tightest bend (largest curvature, 1/m) within `ahead` metres from `s` in direction `dir` (+1 or -1). */
@@ -151,7 +156,8 @@ export class Polyline {
   }
 }
 
-type Mode = 'line' | 'approach';
+/** `line`: along the racing line. `approach`: straight at a target for the last metres. `trail`: along the king's own flight path. */
+type Mode = 'line' | 'approach' | 'trail';
 
 interface BotState {
   id: string;
@@ -169,6 +175,9 @@ interface BotState {
   flee: boolean;
   dir: number;
   approach: Vec3;
+  /** Trail mode: whose flight path the bot follows, and how far along it (an absolute sample number). */
+  trailOwner: string;
+  trailPtr: number;
   nextThinkMs: number;
   /** For the pose: heading and the speed it was last moving at. */
   yaw: number;
@@ -200,6 +209,13 @@ export interface CrownView {
   pilotIds: readonly string[];
 }
 
+/** A human pilot's recent flight path: samples about a tenth of a second apart, numbered from `base`, and the last one near the racing line. */
+interface Trail {
+  points: Vec3[];
+  base: number;
+  lastNear: number;
+}
+
 export interface CrownBotsSnapshot {
   skill: BotSkillId;
   lastMs: number;
@@ -218,6 +234,8 @@ export class CrownBots {
   /** Where each pilot was when last sampled, and how fast they were moving then (for aiming ahead). */
   private readonly velocities = new Map<string, Vec3>();
   private readonly samples = new Map<string, { x: number; y: number; z: number; atMs: number }>();
+  /** The flight path of each human pilot (bots fly the line and need none). */
+  private readonly trails = new Map<string, Trail>();
 
   constructor(trackLine: TrackLine, private readonly gate0M = trackLine.gate0M) {
     this.line = new Polyline(trackLine);
@@ -233,6 +251,7 @@ export class CrownBots {
     this.lastMs = nowMs;
     this.velocities.clear();
     this.samples.clear();
+    this.trails.clear();
     this.bots = bots.map((b) => {
       const s = this.line.wrap(this.gate0M - gridBehindM(b.slot));
       this.line.pointAt(s, tmpPoint);
@@ -241,7 +260,7 @@ export class CrownBots {
       const side = b.slot % 2 === 0 ? -1 : 1;
       return {
         id: b.id, slot: b.slot, s, v: 0, ox: -tmpTangent.z * side * ROOMS.gridColumnOffsetM, oy: 0, oz: tmpTangent.x * side * ROOMS.gridColumnOffsetM, mode: 'line', goalS: s, flee: false, dir: 1,
-        approach: { x: tmpPoint.x, y: tmpPoint.y, z: tmpPoint.z }, nextThinkMs: nowMs, yaw: Math.atan2(-tmpTangent.x, -tmpTangent.z), vx: 0, vy: 0, vz: 0,
+        approach: { x: tmpPoint.x, y: tmpPoint.y, z: tmpPoint.z }, trailOwner: '', trailPtr: 0, nextThinkMs: nowMs, yaw: Math.atan2(-tmpTangent.x, -tmpTangent.z), vx: 0, vy: 0, vz: 0,
       };
     });
   }
@@ -281,12 +300,38 @@ export class CrownBots {
       const last = this.samples.get(id);
       if (!last) {
         this.samples.set(id, { x: p.x, y: p.y, z: p.z, atMs: nowMs });
+        if (!this.has(id)) this.recordTrail(id, p);
         continue;
       }
       const dt = (nowMs - last.atMs) / 1000;
       if (dt < 0.1) continue;
       this.velocities.set(id, { x: (p.x - last.x) / dt, y: (p.y - last.y) / dt, z: (p.z - last.z) / dt });
       this.samples.set(id, { x: p.x, y: p.y, z: p.z, atMs: nowMs });
+      if (!this.has(id)) this.recordTrail(id, p);
+    }
+  }
+
+  /** Adds a sample to a pilot's flight path, starting it over after a jump (a respawn) and noting when he was last near the line. */
+  private recordTrail(id: string, p: Vec3): void {
+    const c = BOTS.crown;
+    let trail = this.trails.get(id);
+    if (!trail) {
+      trail = { points: [], base: 0, lastNear: 0 };
+      this.trails.set(id, trail);
+    }
+    const last = trail.points[trail.points.length - 1];
+    if (last && distance(last, p) > c.trailJumpM) {
+      trail.base += trail.points.length;
+      trail.points = [];
+      trail.lastNear = trail.base;
+    }
+    trail.points.push({ x: p.x, y: p.y, z: p.z });
+    const index = trail.base + trail.points.length - 1;
+    if (this.line.nearest(p).distanceM <= c.nearLineM) trail.lastNear = index;
+    if (trail.points.length > c.trailMax) {
+      trail.points.shift();
+      trail.base++;
+      trail.lastNear = Math.max(trail.lastNear, trail.base);
     }
   }
 
@@ -295,7 +340,8 @@ export class CrownBots {
     bot.nextThinkMs = nowMs + skill.reactionS * 1000;
     const here = this.position(bot, tmpPoint);
     bot.flee = false;
-    bot.mode = 'line';
+    const wasFollowing = bot.mode === 'trail' && bot.trailOwner === view.holderId && view.holderId !== bot.id;
+    bot.mode = wasFollowing ? 'trail' : 'line';
     if (view.holderId === '') {
       // Free or respawning: wait at the crown point, and go for it as soon as it can be taken.
       bot.goalS = this.line.nearestS(view.crown);
@@ -313,8 +359,26 @@ export class CrownBots {
     const velocity = this.velocities.get(view.holderId);
     const aim = { x: king.x + (velocity?.x ?? 0) * skill.leadS, y: king.y + (velocity?.y ?? 0) * skill.leadS, z: king.z + (velocity?.z ?? 0) * skill.leadS };
     bot.approach = aim;
-    bot.goalS = this.line.nearestS(aim);
-    if (distance(here, aim) < skill.approachRangeM) bot.mode = 'approach';
+    const onLine = this.line.nearest(aim);
+    bot.goalS = onLine.s;
+    if (distance(here, aim) < skill.approachRangeM) {
+      bot.mode = 'approach';
+      return;
+    }
+    const trail = this.trails.get(view.holderId);
+    if (onLine.distanceM <= BOTS.crown.nearLineM && !wasFollowing) return;
+    if (!trail || trail.points.length === 0) return;
+    // The king is off the line: go to where he left it, then follow his own flight path to him.
+    if (!wasFollowing) {
+      const entry = trail.points[clamp(trail.lastNear - trail.base, 0, trail.points.length - 1)] ?? aim;
+      bot.goalS = this.line.nearestS(entry);
+      const reached = Math.abs(this.line.delta(bot.s, bot.goalS)) < BOTS.crown.trailReachM * 2 && Math.hypot(bot.ox, bot.oy, bot.oz) < BOTS.crown.trailReachM * 2;
+      if (reached) {
+        bot.mode = 'trail';
+        bot.trailOwner = view.holderId;
+        bot.trailPtr = trail.lastNear;
+      }
+    }
   }
 
   /** Wearing the crown: run along the line the way that keeps the most distance from the nearest chaser a few seconds on. */
@@ -360,16 +424,19 @@ export class CrownBots {
     const by = before.y;
     const bz = before.z;
 
-    if (bot.mode === 'approach') {
-      // Off the line, straight at the target for the last few metres. The line speed runs down meanwhile.
+    if (bot.mode === 'approach' || bot.mode === 'trail') {
+      // Off the line: straight at the target (for the last few metres, or the next point of the king's flight path).
+      // The line speed runs down meanwhile.
       this.slowTo(bot, 0, c.brakeMps2, dtS);
       const here = this.position(bot, tmpPoint);
-      const toX = bot.approach.x - here.x;
-      const toY = bot.approach.y - here.y;
-      const toZ = bot.approach.z - here.z;
+      const target = bot.mode === 'trail' ? this.trailTarget(bot, here) : bot.approach;
+      const toX = target.x - here.x;
+      const toY = target.y - here.y;
+      const toZ = target.z - here.z;
       const distanceTo = Math.hypot(toX, toY, toZ);
       if (distanceTo > 0.05) {
-        const reach = Math.min(distanceTo, spec.topSpeedMps * dtS);
+        // The speed along the line is still running down, so the bot's total speed stays within its top speed.
+        const reach = Math.min(distanceTo, Math.max(0.2 * spec.topSpeedMps, spec.topSpeedMps - Math.abs(bot.v)) * dtS);
         bot.ox += (toX / distanceTo) * reach;
         bot.oy += (toY / distanceTo) * reach;
         bot.oz += (toZ / distanceTo) * reach;
@@ -400,6 +467,30 @@ export class CrownBots {
     bot.vy = (after.y - by) / dtS;
     bot.vz = (after.z - bz) / dtS;
     if (Math.hypot(bot.vx, bot.vz) > 0.5) bot.yaw = Math.atan2(-bot.vx, -bot.vz);
+  }
+
+  /**
+   * The next point of the king's flight path to fly to: the furthest point of it within the look-ahead of the bot (so
+   * it cuts straight along the path but never leaves the corridor the king flew), else the next one. When the path has
+   * nothing left, the king's current aim.
+   */
+  private trailTarget(bot: BotState, here: Vec3): Vec3 {
+    const c = BOTS.crown;
+    const trail = this.trails.get(bot.trailOwner);
+    if (!trail || trail.points.length === 0) return bot.approach;
+    const last = trail.points.length - 1;
+    let k = clamp(bot.trailPtr - trail.base, 0, last);
+    for (let i = last; i >= k; i--) {
+      const p = trail.points[i];
+      if (p && distance(here, p) <= c.trailLookM) {
+        k = i;
+        break;
+      }
+    }
+    const current = trail.points[k];
+    if (current && distance(here, current) < c.trailReachM && k < last) k++;
+    bot.trailPtr = trail.base + k;
+    return trail.points[Math.min(k + 1, last)] ?? bot.approach;
   }
 
   private slowTo(bot: BotState, target: number, brake: number, dtS: number): void {
