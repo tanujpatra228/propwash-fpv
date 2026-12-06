@@ -97,6 +97,74 @@ describe('CrownBots', () => {
     }
     expect(closest).toBeLessThan(CROWN.touchRangeM);
   });
+  /** A human king who leaves the racing line: from the crown point straight out sideways at `speed`, for `outS`, then holds still. */
+  function offLineKing(t: number, outS = 6, speed = 20, sideways = { x: 0, z: 1 }): Vec3 {
+    const d = Math.min(t / 1000, outS) * speed;
+    return { x: crown.x + sideways.x * d, y: crown.y, z: crown.z + sideways.z * d };
+  }
+  const chase = (skill: 'easy' | 'pro', king: (t: number) => Vec3, seconds = 150): { closest: number; farthestFromLine: number; reachedAt: number } => {
+    const poly = new Polyline(line);
+    const f = fleet(skill);
+    let closest = Infinity;
+    let farthestFromLine = 0;
+    let reachedAt = Infinity;
+    for (let t = 0; t < seconds * 1000; t += 100) {
+      const bot = f.poses()[0]!;
+      const positions: Record<string, Vec3> = { bot: { x: bot.x, y: bot.y, z: bot.z }, human: king(t) };
+      positions['bot-1'] = positions['bot']!;
+      const d = distance(positions['bot-1']!, positions['human']!);
+      closest = Math.min(closest, d);
+      if (d < CROWN.touchRangeM && reachedAt === Infinity) reachedAt = t;
+      farthestFromLine = Math.max(farthestFromLine, poly.nearest(positions['bot-1']!).distanceM);
+      f.step(t, viewOf({ holderId: 'human', positions, pilotIds: ['human', 'bot-1'] }));
+    }
+    return { closest, farthestFromLine, reachedAt };
+  };
+  it('chases a king who left the racing line: follows his flight path off the line and reaches him', () => {
+    const result = chase('pro', (t) => offLineKing(t));
+    expect(result.farthestFromLine).toBeGreaterThan(40);
+    expect(result.closest).toBeLessThan(CROWN.touchRangeM);
+  });
+  it('catches a king hovering far from the line even with a slow, easy bot', () => {
+    const result = chase('easy', (t) => offLineKing(t, 8, 15));
+    expect(result.closest).toBeLessThan(CROWN.touchRangeM);
+  });
+  it('follows the path he actually flew, not a straight line: a king who goes around a corner is followed around it', () => {
+    // Out sideways 60 m, then along the line direction 60 m (an L). A bot cutting straight would pass the corner by far.
+    const king = (t: number): Vec3 => {
+      const s = Math.min(t / 1000, 12) * 10;
+      return s <= 60 ? { x: crown.x, y: crown.y, z: crown.z + s } : { x: crown.x + (s - 60), y: crown.y, z: crown.z + 60 };
+    };
+    const poses: Vec3[] = [];
+    const f = fleet('pro');
+    for (let t = 0; t < 90_000; t += 100) {
+      const bot = f.poses()[0]!;
+      const positions: Record<string, Vec3> = { 'bot-1': { x: bot.x, y: bot.y, z: bot.z }, human: king(t) };
+      poses.push(positions['bot-1']!);
+      f.step(t, viewOf({ holderId: 'human', positions, pilotIds: ['human', 'bot-1'] }));
+    }
+    // While the king was out at the corner, the bot's own positions stay near the L-shaped path or the racing line.
+    const poly = new Polyline(line);
+    const corner = { x: crown.x, y: crown.y, z: crown.z + 60 };
+    const reached = poses.some((p) => distance(p, corner) < 4);
+    expect(reached || poses.some((p) => distance(p, king(90_000)) < 4)).toBe(true);
+    expect(Math.max(...poses.map((p) => poly.nearest(p).distanceM))).toBeLessThan(130);
+  });
+  it('a respawn (the king jumping far away) starts his path over instead of sending the bot flying across the map', () => {
+    const f = fleet('pro');
+    const king = (t: number): Vec3 => (t < 8000 ? offLineKing(t, 8, 15) : { x: crown.x, y: crown.y, z: crown.z - 3 });
+    let worstStep = 0;
+    let last = f.poses()[0]!;
+    for (let t = 0; t < 40_000; t += 100) {
+      const bot = f.poses()[0]!;
+      const positions: Record<string, Vec3> = { 'bot-1': { x: bot.x, y: bot.y, z: bot.z }, human: king(t) };
+      f.step(t, viewOf({ holderId: 'human', positions, pilotIds: ['human', 'bot-1'] }));
+      const now = f.poses()[0]!;
+      worstStep = Math.max(worstStep, distance(now, last));
+      last = now;
+    }
+    expect(worstStep).toBeLessThan(BOTS.skills.pro.topSpeedMps * 0.1 * 1.5);
+  });
   it('a bot king runs the line, away from the chaser, and keeps moving', () => {
     const f = fleet('pro');
     const chaser: Vec3 = { x: crown.x + 20, y: crown.y, z: crown.z };

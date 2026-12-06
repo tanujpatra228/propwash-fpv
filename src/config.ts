@@ -867,6 +867,18 @@ export const BOTS = {
     bendLookMarginM: 8,
     /** Bot poses are sent to the room at most this often. */
     poseEveryMs: 100,
+    /**
+     * A king who leaves the racing line is chased along his own flight path: a human has already flown it, so it is
+     * clear of walls. The trail is sampled about every tenth of a second, kept up to `trailMax` samples, and starts
+     * over when the king jumps further than `trailJumpM` between samples (a respawn). A king within `nearLineM` of
+     * the line counts as on it. A bot follows the trail with a look-ahead of `trailLookM`, and a point counts as
+     * reached within `trailReachM`.
+     */
+    nearLineM: 8,
+    trailMax: 600,
+    trailJumpM: 40,
+    trailLookM: 8,
+    trailReachM: 2.5,
   },
   names: ['Ava', 'Kai', 'Zed', 'Mia', 'Rex', 'Nova', 'Jet', 'Sky'],
   /** The host tells the server how the bots are doing this often (and at once when one finishes). */
