@@ -36,14 +36,15 @@ After a solo race the bots adapt to the skill you chose: **5% faster when you be
 ## Crown chase bots
 
 - **Where they run:** on the server, inside the crown engine's own loop. A bot step happens whenever a human pose arrives (about 10 times a second per human), so it costs **no extra requests, no alarms and no incoming messages**. Measured: 0.03 ms per step with 5 bots, far under any CPU limit.
-- **What they fly:** the map's racing line, a closed corridor that already clears terrain and buildings. The server cannot load the world, so each map's line is stored as a small table (`core/track-lines.ts`, about 11 KB, 8 m spacing) and a test fails if the real track ever changes. A bot only steps off the line for the last few metres, straight at the king or the crown, then drifts back. The crown point of every map is on the line.
+- **What they fly:** the map's racing line, a closed corridor that already clears terrain and buildings. The server cannot load the world, so each map's line is stored as a small table (`core/track-lines.ts`, about 11 KB, 8 m spacing) and a test fails if the real track ever changes. The crown point of every map is on the line.
+- **A king who leaves the line (fixed 2026-12-06):** the first version only left the line for the last few metres, so a king hovering off the track could not be reached. Now a bot chases him along **his own flight path**: the server keeps each human's recent path (a sample about every tenth of a second, up to 600), which is clear of walls because he flew it. The bot flies the line to the point where the king left it, then follows his path (with an 8 m look-ahead, cutting corners only inside the path) until it is close enough to touch him. A king who is within 8 m of the line counts as on it. A respawn (a jump of more than 40 m between samples) starts his path over, so a bot never flies a straight line across the map.
 - **Behaviour (all in `core/crown-bots.ts`):**
   - Crown free or respawning: go to the crown point and wait there; go for it as soon as it can be taken.
-  - Someone else wears it: go to the closest point on the line to the king, aiming ahead of the king by the skill's lead time, and leave the line to touch him once inside the skill's approach range.
+  - Someone else wears it: aim ahead of the king by the skill's lead time. If he is near the line, go to the closest point on it; if he is off it, follow his flight path as above. Leave the path for a straight touch once inside the skill's approach range.
   - Wearing it: run along the line the way that keeps the most distance from the nearest other pilot a few seconds ahead. The hold still ends after 30 s, as for anyone.
   - Speed and cornering come from the skill; slower bends, braking to stop at a target, acceleration limits, and a reaction delay (0.9 s Easy down to 0.12 s Pro) make the weaker bots beatable.
 - **Fairness:** bots go through the same crown engine as humans (touch distance along the flown path, protection, 30 s hold, the respawn delay), so they claim and steal by the same rules.
-- **Poses:** the server sends bot poses to everyone at most every 100 ms with the normal `pose` message, so clients draw them with the same smoothing, name tags, minimap dots and positional sound as human pilots. Outgoing messages are free on the free plan. Bots do not collide with anything (drones never collide in crown chase), and a bot can fly through scenery in its last few metres to a target (they are not simulated against the world).
+- **Poses:** the server sends bot poses to everyone at most every 100 ms with the normal `pose` message, so clients draw them with the same smoothing, name tags, minimap dots and positional sound as human pilots. Outgoing messages are free on the free plan. Bots do not collide with anything (drones never collide in crown chase). They are not simulated against the world: they stay on the racing line or on a path a human flew, and in the last few metres of a touch one can pass through a thin object.
 - **Hibernation:** the bots' state is part of the room snapshot.
 
 ## How it works (free-plan friendly)
@@ -98,6 +99,7 @@ The first version had Hard at 47 s on the Valley, easy for a strong pilot, and b
 | 10 | Solo: local room flow | Joins, adds bots, starts, finishes | Unit |
 | 10 | Room: crown chase with bots | Bots on the scoreboard, poses sent throttled, a bot claims a free crown, a human on the crown takes it first, results list bots, survives hibernation, no bots without a bot setting | Unit |
 | 10b | Crown bots: behaviour | Reach the crown (pro faster than easy), wait while it respawns, chase and reach a king, run as king, stay near the line, no teleport after a stall, deterministic, snapshot round trip | Unit |
+| 10d | Crown bots: king off the line | Pro and Easy reach a king hovering far from the line; a king who goes round a corner is followed along his path; a respawn starts his path over (no jump across the map) | Unit |
 | 10c | Track lines | The saved line of every map is the real racing line; every crown point is on it | Unit |
 | 11 | Manual: lobby bots row, a race with bots, solo mode, crown chase against bots | See acceptance criteria | Manual |
 
@@ -110,7 +112,7 @@ The first version had Hard at 47 s on the Valley, easy for a strong pilot, and b
 
 ## Out of scope
 
-- Bots that avoid or block human drones, bots that fly the world's colliders (they use the racing line), bot names chosen by the host, bots that learn.
+- Bots that avoid or block human drones, bots that fly the world's colliders (they use the racing line and the king's own path), bot names chosen by the host, bots that learn.
 
 ## Changelog
 
@@ -118,3 +120,4 @@ The first version had Hard at 47 s on the Valley, easy for a strong pilot, and b
 - 2026-11-21: Built: bot simulation (`drone/bot-racer.ts`, reusing `TrackRacer`), fleet and host reporting (`game/bot-fleet.ts`), server support (`bots` and `botProgress` messages, bot pilots, ranking by reported finish time), lobby bots row, in-page solo room (`net/local-room.ts`) and the "Race the bots" menu item.
 - 2026-11-21: Playtest feedback ("easy even in Hard, dull as players improve"): added the Pro skill, skill-based cornering and acceleration, retuned Easy, Medium and Hard (valley laps 74, 53, 43, 39 s), and solo bots that tune themselves to you after each race.
 - 2026-11-21: Crown chase bots: server-side, on the racing line (`core/crown-bots.ts`, `core/track-lines.ts`), same crown rules as humans, poses broadcast throttled. Verified in a headless browser: solo crown chase against three Pro bots (they took the crown from each other and the standings showed the crown and points, no errors) and a live room on the local worker with two humans (both browsers showed the same bot wearing the crown). The menu item became "Play the bots".
+- 2026-12-06: Playtest bug: a king outside the racetrack could not be caught, because bots left the racing line only for the last few metres. Bots now follow the king's own flight path off the line (see "A king who leaves the line"). Verified in a headless browser: solo crown chase against one Pro bot, the human took the crown and hovered about 90 m off the track, and the bot took it at about 20 s.
