@@ -1012,6 +1012,19 @@ export const CROWN = {
   broadcastEveryMs: 250,
 } as const;
 
+/** Hosting on OpenGame (opengame.io), which serves static files only: online features point to the full version. */
+export const OPENGAME = {
+  /** Every OpenGame game and private preview runs on this domain or one of its subdomains. */
+  hostSuffix: 'opengame.gg',
+  /** Where the full online version lives (live rooms, leaderboard, shared ghosts). */
+  fullVersionUrl: 'https://propwash-fpv.tanujpatra228.workers.dev',
+  noticeTitle: 'Online play is in the full version',
+  noticeBody: 'Live rooms with your friends, the online leaderboard and shared ghosts need the full online version. You can play it with your friends at this link.',
+  openLabel: 'Open the full version',
+  keepLabel: 'Keep playing',
+  fallbackBody: 'Open this address in your browser to play the full online version with your friends:',
+} as const;
+
 export const STORAGE_PREFIX = 'pw.';
 
 /** Stock-drone flight tuning. Units: metres, seconds, radians. */

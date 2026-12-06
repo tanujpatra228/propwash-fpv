@@ -14,6 +14,7 @@ Version log of every package and GitHub Action. Exact versions only. Add a row i
 | Package | Version | Purpose | Added | Notes |
 |---|---|---|---|---|
 | three | 0.187.0 | 3D engine | 2026-11-01 | The preview artifact used 0.160.0; check addon imports (`Sky`, `OutputPass`, `UnrealBloomPass`) when porting |
+| @opengamehq/sdk | 0.5.1 | OpenGame page integration (link out from the game frame). Loaded only when hosted on OpenGame, as a separate chunk | 2026-12-06 | Talks only to the OpenGame page and its API; no account, no tracking |
 
 ## Dev packages
 
