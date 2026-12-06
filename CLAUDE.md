@@ -49,6 +49,7 @@ Each feature gets its own file in `docs/features/`, written from the template be
 | Battery Challenge | [battery-challenge.md](docs/features/battery-challenge.md) | 3 | In progress (built, needs playtest) |
 | Sound design | [sound-design.md](docs/features/sound-design.md) | 8 | In progress |
 | Race bots | [race-bots.md](docs/features/race-bots.md) | 9 | In progress |
+| OpenGame hosting | [opengame-hosting.md](docs/features/opengame-hosting.md) | 9 | In progress |
 
 ## Working rules (summary; details in the standards)
 

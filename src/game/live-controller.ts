@@ -9,7 +9,9 @@ import { CrownBeacon } from './crown-beacon';
 import { loadPilotName, savePilotName } from '../net/pilot-identity';
 import { LocalRoomClient } from '../net/local-room';
 import { createRoom, RoomClient, type RoomLink } from '../net/room-client';
+import { IS_ON_OPENGAME } from '../core/hosting';
 import { LobbyScreen } from '../ui/lobby-screen';
+import { showOnlineNotice } from '../ui/online-notice';
 import { askPilotName } from '../ui/name-prompt';
 import type { CrownSession, CrownUpdate, LiveCrown } from './modes/live-crown';
 import type { LiveRace, LiveSession } from './modes/live-race';
@@ -128,6 +130,12 @@ export class LiveController implements LiveSession, CrownSession {
 
   /** Opens "Race friends". With a code (from an invite link) it joins that room straight away. */
   async open(code?: string): Promise<void> {
+    if (IS_ON_OPENGAME) {
+      // No server on OpenGame: point to the full online version instead.
+      this.host.pauseInput();
+      showOnlineNotice(() => this.host.resumeInput());
+      return;
+    }
     this.host.pauseInput();
     if (!(await this.ensureName())) {
       this.host.resumeInput();

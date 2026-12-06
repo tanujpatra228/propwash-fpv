@@ -2,6 +2,7 @@ import './style.css';
 import { isUnsupportedDevice, readDeviceInfo } from './core/device';
 import { mustGet } from './core/dom';
 import { Game } from './game/game';
+import { openGame } from './net/opengame';
 import { showUnsupportedScreen } from './ui/unsupported-screen';
 
 /** Entry point only: check the device, find the canvas and start the game. */
@@ -10,6 +11,8 @@ async function boot(): Promise<void> {
   if (isUnsupportedDevice(readDeviceInfo())) await showUnsupportedScreen();
   const game = new Game(mustGet<HTMLCanvasElement>('world'));
   game.start();
+  // On OpenGame: shake hands with the page without ever waiting for it, and tell it the menu is up.
+  void openGame.init().then(() => openGame.ready());
   const ghostId = new URLSearchParams(window.location.search).get('ghost');
   const roomCode = new URLSearchParams(window.location.search).get('room');
   if (ghostId) game.startFromLink(ghostId);

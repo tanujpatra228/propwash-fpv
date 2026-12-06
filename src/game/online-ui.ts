@@ -1,8 +1,10 @@
 import { ACTIVE_TRACK_ID } from '../config';
+import { IS_ON_OPENGAME } from '../core/hosting';
 import { switchTrack } from '../core/track-switch';
 import { ApiClient, type RemoteGhost } from '../net/api-client';
 import { askPilotName } from '../ui/name-prompt';
 import { LeaderboardScreen } from '../ui/leaderboard-screen';
+import { showOnlineNotice } from '../ui/online-notice';
 import { OnlineService, type NewBestLap, type UploadNotice } from './online-service';
 
 /** The game's side of the conversation: pause the controls while a dialog is open, show a message, start a race. */
@@ -46,16 +48,22 @@ export class OnlineUi {
   }
 
   reportBestLap(lap: NewBestLap): void {
+    if (IS_ON_OPENGAME) return; // no leaderboard to send it to, so no name prompt either
     void this.service.reportBestLap(lap).then((notice) => this.notifyLater(notice));
   }
 
   /** Try to send any lap that is waiting (offline earlier, no name yet). */
   flush(): void {
+    if (IS_ON_OPENGAME) return;
     void this.service.flush().then((notice) => this.notifyLater(notice));
   }
 
   async openLeaderboard(): Promise<void> {
     this.host.pauseInput();
+    if (IS_ON_OPENGAME) {
+      showOnlineNotice(() => this.host.resumeInput());
+      return;
+    }
     this.screen.setPilotName(this.service.pilotName);
     this.screen.showMessage('Loading…');
     this.screen.show();
